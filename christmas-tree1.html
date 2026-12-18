@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ASCII Christmas Tree</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #080d13; color: #f5e5bd; font-family: monospace; overflow: hidden; }
+main { width: 100vw; height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+h1 { font-family: Georgia, serif; font-weight: normal; letter-spacing: 5px; font-size: clamp(17px, 4vw, 27px); margin: 12px 0 4px; color: #eacb82; }
+p { color: #87939e; font-size: 11px; letter-spacing: 2px; margin: 0 0 8px; }
+canvas { display: block; width: 100%; height: min(78vh, 720px); }
+.controls { display: flex; gap: 10px; margin: 8px 0 15px; }
+button { background: #18232d; color: #e9d6a8; border: 1px solid #8d7545; border-radius: 20px; padding: 8px 17px; font-size: 12px; }
+</style>
+</head>
+
+<body>
+<main>
+  <h1>MERRY CHRISTMAS</h1>
+  <canvas id="tree"></canvas>
+  <div class="controls">
+    <button id="restart">다시 시작</button>
+    <button id="pause">일시정지</button>
+  </div>
+</main>
+
+<script>
+const canvas = document.getElementById("tree");
+const ctx = canvas.getContext("2d");
+
+let W, H, DPR;
+let start = performance.now();
+let lastFrame = start;
+let paused = false;
+let pauseTime = 0;
+
+const TAU = Math.PI * 2;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = canvas.clientWidth;
+  H = canvas.clientHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+
+// 나무는 아래가 넓고 위가 좁게
+function treeRadius(y) {
+  return .055 + .79 * (1 - (y + 1) / 2);
+}
+
+// ---------------- 나무 본체 (색을 입자마다 따로 지정) ----------------
+const foliage = [];
+for (let i = 0; i < 5850; i++) {
+  // 화면에서 보이는 밀도가 높이에 상관없이 비슷하도록 (위쪽도 충분히)
+  const u = (-.175 + Math.sqrt(.175 * .175 + 4 * .395 * .57 * Math.random())) / .79;
+  const y = 1 - 2 * u;
+  const r = treeRadius(y) * Math.pow(Math.random(), .42);
+  const a = rand(0, TAU);
+  const k = Math.random();
+  const spark = k < .14; // 푸른 빛으로 깜빡이는 입자
+  foliage.push({
+    x: r * Math.cos(a), y, z: r * Math.sin(a),
+    ch: ".:;+*#o"[Math.floor(rand(0, 7))],
+    spark, phase: rand(0, TAU),
+    hue: spark ? (k < .02 ? rand(205, 225) : rand(165, 192)) : rand(145, 172), // 깊은 에메랄드~청록
+    sat: spark ? rand(70, 92) : rand(48, 78),
+    lit: spark ? rand(64, 78) : rand(24, 42)
+  });
+}
+
+// ---------------- 가랜드 / 구슬 / 전구 ----------------
+const garland = [];
+{
+  const turns = 6.4;
+  let a = 0;
+  while (a < TAU * turns) {
+    const y = -.91 + (a / (TAU * turns)) * 1.78;
+    const r = treeRadius(y) * .94;
+    garland.push({ x: r * Math.cos(a), y, z: r * Math.sin(a), phase: rand(0, TAU), glint: Math.random() < .07 });
+    a += .011 / r;
+  }
+}
+
+const baubles = [];
+for (let i = 0; i < 36; i++) {
+  const y = rand(-.82, .82), r = treeRadius(y) * .94, a = i * 2.399;
+  baubles.push({ x: r * Math.cos(a), y, z: r * Math.sin(a), color: ["#ffc83d", "#ff4d4d", "#fff4e0", "#6fe0a8"][i % 4] });
+}
+
+const lightColors = [
+  [255, 93, 108], [255, 179, 71], [255, 224, 102], [125, 255, 178],
+  [110, 200, 255], [197, 139, 255], [255, 143, 209], [255, 255, 255]
+];
+const lights = [];
+for (let i = 0; i < 204; i++) {
+  const u = (-.02 + Math.sqrt(.0004 + .6561 * Math.random())) / .79; // 아래쪽일수록 더 많이
+  const y = .9 - 1.86 * u;
+  const r = treeRadius(y) * .97, a = i * 2.399 + 1.1;
+  lights.push({
+    x: r * Math.cos(a), y, z: r * Math.sin(a),
+    phase: rand(0, TAU), speed: rand(.002, .006),
+    c: lightColors[Math.floor(rand(0, lightColors.length))]
+  });
+}
+
+// ---------------- 눈 ----------------
+const snow = [];
+const snowColors = ["#fffaf0", "#d8efff", "#e9f6ff", "#ffe6b8", "#d4f1dc", "#efe3ff", "#fff0d9"];
+for (let i = 0; i < 680; i++) {
+  const depth = Math.random();
+  snow.push({
+    x: rand(0, 1), y: rand(-.1, 1.05), depth,
+    speed: .035 + depth * .12, drift: rand(-.025, .025),
+    size: .55 + depth * 2.5,
+    phase: rand(0, TAU), frequency: rand(1.2, 4.5), wobble: rand(.002, .009),
+    color: snowColors[Math.floor(rand(0, snowColors.length))]
+  });
+}
+
+function updateSnow(dt, now) {
+  for (const p of snow) {
+    p.y += p.speed * dt;
+    p.x += p.drift * dt + Math.sin(now * .00035 + p.phase) * p.wobble * dt;
+    if (p.y > 1.08) { p.y = rand(-.12, -.02); p.x = rand(0, 1); }
+    if (p.x < -.08) p.x = 1.08;
+    if (p.x > 1.08) p.x = -.08;
+  }
+}
+
+function drawSnow(now, frontLayer) {
+  for (const p of snow) {
+    if ((p.depth > .58) !== frontLayer) continue;
+    const x = p.x * W, y = p.y * H, size = p.size;
+    const twinkle = .22 + .78 * Math.pow((Math.sin(now * .001 * p.frequency + p.phase) + 1) / 2, 2.5);
+    const alpha = (.24 + p.depth * .68) * twinkle;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    if (size < 1.4) {
+      ctx.beginPath(); ctx.arc(x, y, size, 0, TAU); ctx.fill();
+    } else {
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 1 + size * 3;
+      ctx.beginPath(); ctx.arc(x, y, size * .65, 0, TAU); ctx.fill();
+      ctx.lineWidth = Math.max(.5, size * .22);
+      ctx.strokeStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(x - size * 1.5, y); ctx.lineTo(x + size * 1.5, y);
+      ctx.moveTo(x, y - size * 1.5); ctx.lineTo(x, y + size * 1.5);
+      ctx.moveTo(x - size, y - size); ctx.lineTo(x + size, y + size);
+      ctx.moveTo(x + size, y - size); ctx.lineTo(x - size, y + size);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+// ---------------- 3D 투영 (살짝 위에서 내려다보는 시점) ----------------
+const K = 6, TILT = .14, CT = Math.cos(TILT), ST = Math.sin(TILT);
+
+function project(p, angle, scale, cx, cy) {
+  const ca = Math.cos(angle), sa = Math.sin(angle);
+  const x = p.x * ca - p.z * sa;
+  const z = p.x * sa + p.z * ca;
+  const per = K / (K + z);
+  return { x: cx + x * scale * per, y: cy - (p.y * CT + z * ST) * scale * per, depth: per, z };
+}
+
+const cameraDepth = (x, z, angle) => x * Math.sin(angle) + z * Math.cos(angle);
+
+// ---------------- 공통 그리기 도구 ----------------
+function drawText(p, ch, color, size, alpha = 1) {
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.font = `${size}px monospace`;
+  ctx.textAlign = "center";
+  ctx.fillText(ch, p.x, p.y);
+  ctx.globalAlpha = 1;
+}
+
+// ---------------- 메인 애니메이션 ----------------
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (paused) return;
+
+  const dt = Math.min(.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  updateSnow(dt, now);
+
+  const elapsed = (now - start) / 1000;
+  const grow = smooth((elapsed - 1) / 5.7);
+  const garlandProgress = smooth((elapsed - 7) / 1.2);
+  const baubleProgress = smooth((elapsed - 8.5) / 1.1);
+  const lightProgress = smooth((elapsed - 9.7) / 1.3);
+  const starProgress = smooth((elapsed - 12.2) / .8);
+
+  const spin = TAU / 12; // 한 바퀴에 걸리는 시간(초): 숫자를 키우면 더 느려짐
+  const angle = elapsed < 2 ? spin * elapsed * elapsed / 4 : spin * (elapsed - 1);
+
+  ctx.clearRect(0, 0, W, H);
+
+  const scale = Math.min(W * .47, H * .400);
+  const cx = W / 2;
+  const cy = H * .5;
+
+  // 배경 조명
+  const glow = ctx.createRadialGradient(cx, cy, 5, cx, cy, scale * 1.5);
+  glow.addColorStop(0, "rgba(28,92,105,.32)");
+  glow.addColorStop(1, "rgba(8,13,19,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  drawSnow(now, false);
+
+  // 나무 본체
+  const maxY = -1 + 2 * grow, rw = .25, items = [];
+  for (const p of foliage) {
+    const reveal = smooth((maxY - p.y + rw * .5) / rw);
+    if (reveal <= .01) continue;
+    items.push({ p, q: project(p, angle, scale, cx, cy), reveal });
+  }
+  items.sort((a, b) => b.q.z - a.q.z);
+
+  ctx.font = `bold ${Math.max(9, scale * .04)}px monospace`;
+  ctx.textAlign = "center";
+  for (const { p, q, reveal } of items) {
+    const shade = Math.max(0, Math.min(1, (.9 - q.z) / 1.8)); // 앞쪽일수록 밝게
+    const light = p.lit * (.62 + .5 * shade) + (p.y + 1) * 4;
+    ctx.globalAlpha = p.spark ? reveal * (.35 + .65 * Math.sin(now * .003 + p.phase) ** 2) : reveal;
+    ctx.fillStyle = `hsl(${p.hue | 0},${p.sat | 0}%,${light | 0}%)`;
+    ctx.fillText(p.ch, q.x, q.y);
+  }
+  ctx.globalAlpha = 1;
+
+  // 가랜드: 반짝이는 금빛 알갱이
+  if (garlandProgress > 0) {
+    const count = Math.floor(garland.length * garlandProgress);
+    const R = Math.max(1.1, scale * .0036);
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < count; i++) {
+      const p = garland[i];
+      if (p.y > maxY + .08) continue;
+      const q = project(p, angle, scale, cx, cy);
+      const back = q.z > .2 ? .4 : 1;
+      const tw = Math.min(1, .35 * (.5 + .5 * Math.sin(now * .004 + p.phase)) + .8 * Math.pow(.5 + .5 * Math.sin(i * .03 - now * .0025), 4));
+      ctx.fillStyle = `hsla(44,88%,${56 + 14 * tw}%,${.14 * back})`;
+      ctx.beginPath(); ctx.arc(q.x, q.y, R * 3, 0, TAU); ctx.fill();
+      ctx.fillStyle = `hsla(45,90%,${62 + 14 * tw}%,${(.55 + .4 * tw) * back})`;
+      ctx.beginPath(); ctx.arc(q.x, q.y, R * (.8 + .5 * tw), 0, TAU); ctx.fill();
+      if (p.glint && tw > .7) { // 가끔 십자로 반짝임
+        const L = R * 5 * tw;
+        ctx.strokeStyle = `rgba(255,236,170,${(tw - .7) * 2.2 * back})`;
+        ctx.lineWidth = .8;
+        ctx.beginPath();
+        ctx.moveTo(q.x - L, q.y); ctx.lineTo(q.x + L, q.y);
+        ctx.moveTo(q.x, q.y - L); ctx.lineTo(q.x, q.y + L);
+        ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  // 장식 구슬
+  if (baubleProgress > 0) {
+    const count = Math.floor(baubles.length * baubleProgress);
+    for (let i = 0; i < count; i++) {
+      const p = baubles[i];
+      if (p.y > maxY + .08) continue;
+      const q = project(p, angle, scale, cx, cy);
+      drawText(q, "●", p.color, Math.max(8, scale * .058), q.z > .2 ? .35 : 1);
+    }
+  }
+
+  // 반짝이는 전구
+  if (lightProgress > 0) {
+    const count = Math.floor(lights.length * lightProgress);
+    for (let i = 0; i < count; i++) {
+      const p = lights[i];
+      if (p.y > maxY + .08) continue;
+      const q = project(p, angle, scale, cx, cy);
+      const back = q.z > .2 ? .35 : 1;
+      const tw = Math.pow(.5 + .5 * Math.sin(now * p.speed + p.phase), 2);
+      const [cr, cg, cb] = p.c;
+
+      // 부드러운 색 번짐
+      const R = Math.max(8, scale * .032) * (.7 + .6 * tw);
+      const gr = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, R);
+      gr.addColorStop(0, `rgba(${cr},${cg},${cb},${(.12 + .5 * tw) * back})`);
+      gr.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = gr;
+      ctx.beginPath(); ctx.arc(q.x, q.y, R, 0, TAU); ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+
+      const col = `rgb(${cr},${cg},${cb})`;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 4 + 10 * tw;
+      drawText(q, "✦", col, Math.max(9, scale * .05) * (.8 + .5 * tw), (.35 + .65 * tw) * back);
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  // 꼭대기 별
+  if (starProgress > 0) {
+    const p = project({ x: 0, y: 1.09, z: 0 }, angle, scale, cx, cy);
+    const pulse = .85 + .15 * Math.sin(now * .004);
+    ctx.shadowColor = "#ffd76a";
+    ctx.shadowBlur = 18;
+    drawText(p, "★", "#ffe08a", scale * .26, pulse * starProgress);
+    ctx.shadowBlur = 0;
+  }
+
+  drawSnow(now, true);
+
+  // 안내 문구
+  ctx.fillStyle = "#8d9a9d";
+  ctx.font = "11px sans-serif";
+  ctx.textAlign = "center";
+  let message = "나무가 자라고 있어요...";
+  if (elapsed > 7 && elapsed < 13.1) message = "크리스마스 장식을 준비하고 있어요...";
+  if (elapsed >= 13.1) message = "MERRY CHRISTMAS";
+  ctx.fillText(message, cx, H - 12);
+}
+
+// ---------------- 버튼 ----------------
+document.getElementById("restart").onclick = () => {
+  start = performance.now();
+  lastFrame = start;
+  paused = false;
+  document.getElementById("pause").textContent = "일시정지";
+};
+
+document.getElementById("pause").onclick = () => {
+  paused = !paused;
+  if (paused) {
+    pauseTime = performance.now();
+    document.getElementById("pause").textContent = "계속하기";
+  } else {
+    start += performance.now() - pauseTime;
+    lastFrame = performance.now();
+    document.getElementById("pause").textContent = "일시정지";
+  }
+};
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
