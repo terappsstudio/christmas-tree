@@ -322,15 +322,28 @@ function frame(now) {
 
   drawSnow(now, true);
 
-  // 안내 문구
-  ctx.fillStyle = "#8d9a9d";
-  ctx.font = "11px sans-serif";
+  // 마지막 인사 문구
+if (elapsed >= 13.1) {
+  ctx.save();
   ctx.textAlign = "center";
-  let message = "나무가 자라고 있어요...";
-  if (elapsed > 7 && elapsed < 13.1) message = "크리스마스 장식을 준비하고 있어요...";
-  if (elapsed >= 13.1) message = "MERRY CHRISTMAS";
-  ctx.fillText(message, cx, H - 12);
+  ctx.font = "40px sans-serif";
+
+  // 은은하게 나타나는 효과
+  const fade = Math.min(1, (elapsed - 13.1) / 2.5);
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = "#f5d77e";
+  ctx.shadowColor = "#d8ae58";
+  ctx.shadowBlur = 10;
+
+  ctx.fillText("22일에 만나요♥️", cx, H - 12);
+  ctx.restore();
 }
+
+
+ctx.fillText(message, cx, H - 12);
+ctx.restore();
+}
+
 
 // ---------------- 버튼 ----------------
 document.getElementById("restart").onclick = () => {
