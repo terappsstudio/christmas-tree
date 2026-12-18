@@ -20,10 +20,11 @@ button { background: #18232d; color: #e9d6a8; border: 1px solid #8d7545; border-
 <main>
   <h1>MERRY CHRISTMAS</h1>
   <canvas id="tree"></canvas>
-  <div class="controls">
-    <button id="restart">다시 시작</button>
-    <button id="pause">일시정지</button>
-  </div>
+ <div class="controls">
+  <button id="restart">다시 시작</button>
+  <button id="pause">일시정지</button>
+  <button id="back">뒤로가기</button>
+</div>
 </main>
 
 <script>
@@ -326,9 +327,8 @@ function frame(now) {
 if (elapsed >= 13.1) {
   ctx.save();
   ctx.textAlign = "center";
-  ctx.font = "60px sans-serif";
+  ctx.font = "40px sans-serif";
 
-  // 은은하게 나타나는 효과
   const fade = Math.min(1, (elapsed - 13.1) / 2.5);
   ctx.globalAlpha = fade;
   ctx.fillStyle = "#f5d77e";
@@ -363,7 +363,15 @@ document.getElementById("pause").onclick = () => {
     lastFrame = performance.now();
     document.getElementById("pause").textContent = "일시정지";
   }
+
+  
 };
+
+
+document.getElementById("back").onclick = () => {
+  location.href = "index.html";
+};
+
 
 requestAnimationFrame(frame);
 </script>

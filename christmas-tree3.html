@@ -17,10 +17,11 @@ button { background: #18232d; color: #e9d6a8; border: 1px solid #8d7545; border-
 <body>
 <main>
   <canvas id="tree"></canvas>
-  <div class="controls">
-    <button id="restart">다시 시작</button>
-    <button id="pause">일시정지</button>
-  </div>
+<div class="controls">
+  <button id="restart">다시 시작</button>
+  <button id="pause">일시정지</button>
+  <button id="back">뒤로가기</button>
+</div>
 </main>
 
 <script>
@@ -317,15 +318,12 @@ function frame(now) {
 
   drawSnow(now, true);
 
- 
-
 // 마지막 인사 문구
 if (elapsed >= 13.1) {
   ctx.save();
   ctx.textAlign = "center";
   ctx.font = "40px sans-serif";
 
-  // 은은하게 나타나는 효과
   const fade = Math.min(1, (elapsed - 13.1) / 2.5);
   ctx.globalAlpha = fade;
   ctx.fillStyle = "#f5d77e";
@@ -351,6 +349,7 @@ document.getElementById("restart").onclick = () => {
 
 document.getElementById("pause").onclick = () => {
   paused = !paused;
+
   if (paused) {
     pauseTime = performance.now();
     document.getElementById("pause").textContent = "계속하기";
@@ -360,6 +359,13 @@ document.getElementById("pause").onclick = () => {
     document.getElementById("pause").textContent = "일시정지";
   }
 };
+
+// 뒤로가기
+document.getElementById("back").onclick = () => {
+  location.href = "index.html";
+};
+
+requestAnimationFrame(frame);
 
 requestAnimationFrame(frame);
 </script>
