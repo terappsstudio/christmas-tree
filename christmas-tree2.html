@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -6,9 +7,10 @@
 <title>ASCII Christmas Tree</title>
 
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap');
+
 * { box-sizing: border-box; }
 
-/* 트리 캔버스를 위/아래로 늘리는 높이 (JS의 EXTRA_TOP / EXTRA_BOTTOM과 같은 값) */
 :root {
   --tree-extra-top: 120px;
   --tree-extra-bottom: 80px;
@@ -32,21 +34,18 @@ main {
   padding: 8px 0 12px;
 }
 
-/* 상단 아치형 문구 (두 줄) */
 .header-arc {
   position: relative;
   z-index: 1;
   width: min(96vw, 760px);
   height: auto;
   aspect-ratio: 760 / 172;
-  /* 두 줄로 늘어난 높이(172-112)만큼 상쇄 → 트리 크기/위치가 이전과 동일하게 유지됨 */
   margin-bottom: calc(min(96vw, 760px) * -0.0789);
   flex-shrink: 0;
   overflow: visible;
-  transform: translateY(16px);   /* 문구를 아래로 내리는 값 (더 내리려면 숫자를 키우세요) */
+  transform: translateY(16px);
 }
 
-/* 첫째 줄: MERRY CHRISTMAS */
 .header-arc text {
   fill: #eacb82;
   font-family: Georgia, serif;
@@ -54,7 +53,6 @@ main {
   letter-spacing: 5px;
 }
 
-/* 둘째 줄: 22일에 만나요 ♥ (첫째 줄보다 5px 작게) */
 .header-arc .greeting {
   fill: #f5d78d;
   font-family: sans-serif;
@@ -68,7 +66,6 @@ main {
   fill: #ff4c8a;
 }
 
-/* 트리: 위/아래로 늘려서 헤더와 버튼 뒤까지 덮음 */
 canvas {
   display: block;
   width: 100%;
@@ -79,7 +76,6 @@ canvas {
   margin-bottom: calc(var(--tree-extra-bottom) * -1);
 }
 
-/* 버튼: 위 여백은 예전에 인사말이 차지하던 높이와 같게 맞춤 */
 .controls {
   position: relative;
   z-index: 1;
@@ -104,10 +100,9 @@ button {
 
 <main>
 
-  <!-- 아치형 문구: 위 MERRY CHRISTMAS, 아래 22일에 만나요 -->
   <svg class="header-arc" viewBox="0 0 760 172">
     <defs>
-      <path id="arcPath"  d="M 20,100 Q 380,-10 740,100"/>
+      <path id="arcPath" d="M 20,100 Q 380,-10 740,100"/>
       <path id="arcPath2" d="M 20,160 Q 380,50 740,160"/>
     </defs>
 
@@ -134,28 +129,31 @@ button {
 
 </main>
 
+
 <script>
 const canvas = document.getElementById("tree");
 const ctx = canvas.getContext("2d");
 const greeting = document.getElementById("greeting");
 
-// CSS의 --tree-extra-top / --tree-extra-bottom과 같은 값
 const EXTRA_TOP = 120;
 const EXTRA_BOTTOM = 80;
 
-// 트리 크기 배율 (1 = 이전 크기, 1.15 = 15% 크게)
-// 화면 폭/아래쪽 여유가 부족하면 자동으로 그 한계에서 멈춤
 const TREE_BOOST = 1.15;
-
-// 트리 맨 아래가 기본 영역 아래로 내려가도 되는 높이(px)
-// 이 값을 키우면 트리를 더 키울 수 있지만 버튼과 가까워짐
 const BOTTOM_ROOM = 40;
+
+const KUN_START = 14.5;
+const KUN_FALL_DURATION = 1.15;
+const KUN_IMPACT = KUN_START + KUN_FALL_DURATION;
 
 let W, H, DPR;
 let start = performance.now();
 let lastFrame = start;
 let paused = false;
 let pauseTime = 0;
+
+let debrisParticles = [];
+let brokenElements = new WeakSet();
+let starBroken = false;
 
 const TAU = Math.PI * 2;
 
@@ -395,7 +393,7 @@ function project(p,angle,scale,cx,cy) {
   };
 }
 
-// 글자 그리기
+// 일반 글자 그리기
 function drawText(p,ch,color,size,alpha=1) {
   ctx.globalAlpha=alpha;
   ctx.fillStyle=color;
@@ -403,6 +401,165 @@ function drawText(p,ch,color,size,alpha=1) {
   ctx.textAlign="center";
   ctx.fillText(ch,p.x,p.y);
   ctx.globalAlpha=1;
+}
+
+// 쿤
+function drawKun(x,y,size,squash=1,alpha=1) {
+  ctx.save();
+
+  ctx.translate(x,y);
+  ctx.scale(1,squash);
+  ctx.globalAlpha=alpha;
+
+  ctx.font=`${size}px "Black Han Sans", sans-serif`;
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  ctx.lineJoin="round";
+
+  ctx.lineWidth=size*.075;
+  ctx.strokeStyle="#a96b00";
+  ctx.shadowColor="#ffd34e";
+  ctx.shadowBlur=18;
+  ctx.strokeText("쿤",0,0);
+
+  const gradient=ctx.createLinearGradient(
+    0,-size*.55,0,size*.55
+  );
+
+  gradient.addColorStop(0,"#fff5c2");
+  gradient.addColorStop(.35,"#ffdf70");
+  gradient.addColorStop(.7,"#ffc02e");
+  gradient.addColorStop(1,"#d98a00");
+
+  ctx.fillStyle=gradient;
+  ctx.shadowBlur=10;
+  ctx.fillText("쿤",0,0);
+
+  ctx.shadowBlur=0;
+  ctx.lineWidth=size*.018;
+  ctx.strokeStyle="rgba(255,245,190,.85)";
+  ctx.strokeText("쿤",0,0);
+
+  ctx.restore();
+}
+
+// 파편 생성
+function breakElement(p,q,elapsed,scale,kind,index,color,char,size) {
+  if(brokenElements.has(p)) return;
+
+  brokenElements.add(p);
+
+  // 모든 요소를 개별 처리하되 화면에 그리는 파편 수는 제한
+  const drawParticle =
+    kind==="foliage" ? index%5===0 :
+    kind==="garland" ? index%8===0 :
+    true;
+
+  if(!drawParticle) return;
+
+  const dx=q.x-(W/2);
+  const dy=q.y-(H*.48);
+  const distance=Math.hypot(dx,dy)||1;
+
+  const directionX=dx/distance;
+  const directionY=dy/distance;
+
+  const power=rand(.13,.34);
+
+  debrisParticles.push({
+    x:q.x,
+    y:q.y,
+
+    vx:directionX*scale*power+rand(-scale*.09,scale*.09),
+    vy:directionY*scale*.12-scale*rand(.04,.18),
+
+    gravity:scale*rand(.45,.7),
+
+    born:elapsed,
+    size,
+    color,
+    char,
+    kind,
+    rotation:rand(-.5,.5),
+    spin:rand(-2.5,2.5)
+  });
+}
+
+// 파편 그리기
+function drawDebris(elapsed) {
+  // 오래된 파편은 정리
+  debrisParticles=debrisParticles.filter(
+    p=>elapsed-p.born<2.8
+  );
+
+  for(const p of debrisParticles) {
+    const age=elapsed-p.born;
+
+    const x=p.x+p.vx*age;
+    const y=p.y+p.vy*age+.5*p.gravity*age*age;
+
+    const alpha=Math.max(0,1-age/2.8);
+
+    ctx.globalAlpha=alpha;
+
+    if(p.kind==="foliage") {
+      ctx.fillStyle=p.color;
+      ctx.font=`bold ${p.size}px monospace`;
+      ctx.textAlign="center";
+      ctx.fillText(p.char,x,y);
+
+    } else if(p.kind==="bauble") {
+      ctx.fillStyle=p.color;
+      ctx.beginPath();
+      ctx.arc(x,y,p.size*.42,0,TAU);
+      ctx.fill();
+
+    } else if(p.kind==="light") {
+      ctx.fillStyle=p.color;
+      ctx.beginPath();
+      ctx.arc(x,y,p.size*.35,0,TAU);
+      ctx.fill();
+
+    } else if(p.kind==="star") {
+      ctx.fillStyle=p.color;
+      ctx.font=`${p.size}px monospace`;
+      ctx.textAlign="center";
+      ctx.fillText("★",x,y);
+
+    } else {
+      ctx.fillStyle=p.color;
+      ctx.beginPath();
+      ctx.arc(x,y,p.size*.55,0,TAU);
+      ctx.fill();
+    }
+  }
+
+  ctx.globalAlpha=1;
+}
+
+// 충격파
+function drawImpact(x,y,scale,age) {
+  if(age<0 || age>.75) return;
+
+  const progress=age/.75;
+  const radius=scale*(.12+progress*.48);
+
+  ctx.save();
+  ctx.globalAlpha=(1-progress)*.8;
+  ctx.strokeStyle="#ffd45b";
+  ctx.lineWidth=3*(1-progress)+.5;
+  ctx.shadowColor="#ffcf48";
+  ctx.shadowBlur=16;
+
+  ctx.beginPath();
+  ctx.ellipse(
+    x,y,
+    radius,radius*.22,
+    0,0,TAU
+  );
+  ctx.stroke();
+
+  ctx.restore();
 }
 
 // 메인 애니메이션
@@ -432,22 +589,43 @@ function frame(now) {
 
   ctx.clearRect(0,0,W,H);
 
-  // 트리 크기와 위치
-  // 캔버스는 위/아래로 늘어나 있으므로,
-  // 늘리기 전 높이(VH) 기준으로 이전 크기(scale0)와 위치를 먼저 구하고,
-  // 꼭대기 별 위치(topY)는 고정한 채 아래쪽으로 키움
+  // 트리 크기와 위치: 원본 유지
   const VH=Math.max(100,H-EXTRA_TOP-EXTRA_BOTTOM);
-  const scale0=Math.min(W*.47,VH*.39);              // 이전 크기
-  const cy0=EXTRA_TOP+VH*.55;                       // 이전 위치
-  const topY=cy0-1.08*scale0;                       // 꼭대기(별) 위치: 고정
-  const maxByWidth=W*.54;                           // 좌우가 잘리지 않는 한계
-  const maxByHeight=(EXTRA_TOP+VH+BOTTOM_ROOM-topY)/2.37; // 아래가 버튼과 겹치지 않는 한계
+  const scale0=Math.min(W*.47,VH*.39);
+  const cy0=EXTRA_TOP+VH*.55;
+  const topY=cy0-1.08*scale0;
+  const maxByWidth=W*.54;
+  const maxByHeight=(EXTRA_TOP+VH+BOTTOM_ROOM-topY)/2.37;
+
   const scale=Math.max(
     scale0,
     Math.min(scale0*TREE_BOOST,maxByWidth,maxByHeight)
   );
+
   const cx=W/2;
   const cy=topY+1.08*scale;
+
+  // 충돌 흔들림
+  const impactAge=elapsed-KUN_IMPACT;
+
+  const shake=impactAge>=0
+    ? Math.exp(-impactAge*9)*
+      Math.sin(impactAge*42)*scale*.012
+    : 0;
+
+  const treeCX=cx+shake;
+  const treeCY=cy;
+
+  // 파괴 진행도
+  const fallProgress=Math.max(
+    0,
+    Math.min(1,(elapsed-KUN_START)/KUN_FALL_DURATION)
+  );
+
+  const destroying=elapsed>=KUN_START;
+
+  // 트리 꼭대기에서 밑동까지 파괴선 이동
+  const breakLine=1.12-fallProgress*2.24;
 
   // 배경 조명
   const glow=ctx.createRadialGradient(
@@ -467,16 +645,31 @@ function frame(now) {
   const rw=.25;
   const items=[];
 
-  for(const p of foliage) {
+  for(let i=0;i<foliage.length;i++) {
+    const p=foliage[i];
+
+    const q=project(p,angle,scale,treeCX,treeCY);
+
+    if(destroying && p.y>=breakLine) {
+      const shade=Math.max(0,Math.min(1,(.9-q.z)/1.8));
+      const light=p.lit*(.62+.5*shade)+(p.y+1)*4;
+
+      const color=`hsl(${p.hue|0},${p.sat|0}%,${light|0}%)`;
+
+      breakElement(
+        p,q,elapsed,scale,
+        "foliage",i,color,p.ch,
+        Math.max(9,scale*.04)
+      );
+
+      continue;
+    }
+
     const reveal=smooth((maxY-p.y+rw*.5)/rw);
 
     if(reveal<=.01) continue;
 
-    items.push({
-      p,
-      q:project(p,angle,scale,cx,cy),
-      reveal
-    });
+    items.push({p,q,reveal});
   }
 
   items.sort((a,b)=>b.q.z-a.q.z);
@@ -507,10 +700,19 @@ function frame(now) {
 
     for(let i=0;i<count;i++) {
       const p=garland[i];
+      const q=project(p,angle,scale,treeCX,treeCY);
+
+      if(destroying && p.y>=breakLine) {
+        breakElement(
+          p,q,elapsed,scale,
+          "garland",i,
+          "#eac65c","",R*1.4
+        );
+        continue;
+      }
 
       if(p.y>maxY+.08) continue;
 
-      const q=project(p,angle,scale,cx,cy);
       const back=q.z>.2?.4:1;
 
       const tw=Math.min(
@@ -552,10 +754,18 @@ function frame(now) {
 
     for(let i=0;i<count;i++) {
       const p=baubles[i];
+      const q=project(p,angle,scale,treeCX,treeCY);
+
+      if(destroying && p.y>=breakLine) {
+        breakElement(
+          p,q,elapsed,scale,
+          "bauble",i,p.color,"",
+          Math.max(8,scale*.058)
+        );
+        continue;
+      }
 
       if(p.y>maxY+.08) continue;
-
-      const q=project(p,angle,scale,cx,cy);
 
       drawText(
         q,"●",p.color,
@@ -571,17 +781,27 @@ function frame(now) {
 
     for(let i=0;i<count;i++) {
       const p=lights[i];
+      const q=project(p,angle,scale,treeCX,treeCY);
+
+      const [cr,cg,cb]=p.c;
+      const col=`rgb(${cr},${cg},${cb})`;
+
+      if(destroying && p.y>=breakLine) {
+        breakElement(
+          p,q,elapsed,scale,
+          "light",i,col,"",
+          Math.max(9,scale*.05)
+        );
+        continue;
+      }
 
       if(p.y>maxY+.08) continue;
 
-      const q=project(p,angle,scale,cx,cy);
       const back=q.z>.2?.35:1;
 
       const tw=Math.pow(
         .5+.5*Math.sin(now*p.speed+p.phase),2
       );
-
-      const [cr,cg,cb]=p.c;
 
       const R=Math.max(8,scale*.032)*(.7+.6*tw);
 
@@ -603,8 +823,6 @@ function frame(now) {
 
       ctx.globalCompositeOperation="source-over";
 
-      const col=`rgb(${cr},${cg},${cb})`;
-
       ctx.shadowColor=col;
       ctx.shadowBlur=4+10*tw;
 
@@ -620,28 +838,99 @@ function frame(now) {
 
   // 꼭대기 별
   if(starProgress>0) {
+    const starPoint={x:0,y:1.09,z:0};
+
     const p=project(
-      {x:0,y:1.09,z:0},
-      angle,scale,cx,cy
+      starPoint,
+      angle,scale,treeCX,treeCY
     );
 
-    const pulse=.85+.15*Math.sin(now*.004);
+    if(destroying && breakLine<1.09 && !starBroken) {
+      starBroken=true;
 
-    ctx.shadowColor="#ffd76a";
-    ctx.shadowBlur=18;
+      breakElement(
+        starPoint,p,elapsed,scale,
+        "star",0,"#ffe08a","★",
+        scale*.26
+      );
+    }
 
-    drawText(
-      p,"★","#ffe08a",
-      scale*.26,
-      pulse*starProgress
-    );
+    if(!starBroken) {
+      const pulse=.85+.15*Math.sin(now*.004);
 
-    ctx.shadowBlur=0;
+      ctx.shadowColor="#ffd76a";
+      ctx.shadowBlur=18;
+
+      drawText(
+        p,"★","#ffe08a",
+        scale*.26,
+        pulse*starProgress
+      );
+
+      ctx.shadowBlur=0;
+    }
+  }
+
+  // 흩어지는 나무 파편
+  if(destroying) {
+    drawDebris(elapsed);
+  }
+
+  // 쿤: 파괴 효과 위에 항상 온전하게 표시
+  if(elapsed>=KUN_START) {
+    const falling=fallProgress<1;
+
+    const targetX=treeCX;
+    const targetY=treeCY+scale*.42;
+
+    const kunSize=scale*.88*1.3;
+
+    if(falling) {
+      const eased=1-Math.pow(1-fallProgress,3);
+      const startY=topY-scale*.65;
+      const kunY=startY+(targetY-startY)*eased;
+
+      const squash=1-.08*Math.pow(fallProgress,10);
+
+      drawKun(
+        targetX,
+        kunY,
+        kunSize,
+        squash,
+        1
+      );
+
+    } else {
+      const bounce=Math.sin(
+        Math.max(0,impactAge)*13
+      )*Math.exp(-Math.max(0,impactAge)*8);
+
+      const kunY=targetY-bounce*scale*.025;
+
+      const squash=1-.13*Math.exp(
+        -Math.max(0,impactAge)*13
+      )*Math.cos(Math.max(0,impactAge)*13);
+
+      drawKun(
+        targetX,
+        kunY,
+        kunSize,
+        squash,
+        1
+      );
+
+      drawImpact(
+        targetX,
+        targetY+kunSize*.30,
+        scale,
+        impactAge
+      );
+    }
   }
 
   drawSnow(now,true);
 
-  // 상단 인사말 (22일에 만나요)
+  // 상단 인사말
   greeting.style.opacity=Math.min(
     1,
     Math.max(0,(elapsed-13.1)/2.5)
@@ -653,6 +942,10 @@ document.getElementById("restart").onclick=()=>{
   start=performance.now();
   lastFrame=start;
   paused=false;
+
+  debrisParticles=[];
+  brokenElements=new WeakSet();
+  starBroken=false;
 
   greeting.style.opacity=0;
 
@@ -679,7 +972,6 @@ document.getElementById("back").onclick=()=>{
 };
 
 requestAnimationFrame(frame);
-
 </script>
 </body>
 </html>
